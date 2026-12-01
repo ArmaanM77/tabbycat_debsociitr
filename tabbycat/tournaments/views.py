@@ -6,6 +6,7 @@ from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth import get_user_model
 from django.db.models import Count, Q
+from django.http import JsonResponse
 from django.shortcuts import redirect, resolve_url
 from django.utils.html import format_html_join
 from django.utils.timezone import get_current_timezone_name
@@ -74,6 +75,21 @@ class LatestDebSocTournamentRedirectView(View):
         if tournament is None:
             return redirect('tabbycat-index')
         return redirect_tournament('tournament-public-index', tournament)
+
+
+class DebateKeeperCompletedRoundsView(View):
+    """Expose completion markers only, never motions, ballots or silent rounds."""
+
+    def get(self, request):
+        ids = Round.objects.filter(
+            Q(tournament__slug__startswith='apd-') | Q(tournament__slug__startswith='bpd-'),
+            completed=True,
+            silent=False,
+        ).order_by('pk').values_list('pk', flat=True)
+        response = JsonResponse({'completed_round_ids': list(ids)})
+        response['Access-Control-Allow-Origin'] = '*'
+        response['Cache-Control'] = 'public, max-age=30'
+        return response
 
 
 class TournamentPublicHomeView(CacheMixin, TournamentMixin, TemplateView):

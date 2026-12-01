@@ -39,6 +39,9 @@ urlpatterns = [
     path('bpd/',
         tournaments.views.LatestDebSocTournamentRedirectView.as_view(prefix='bpd'),
         name='latest-bpd-tournament'),
+    path('debatekeeper/completed-rounds/',
+        tournaments.views.DebateKeeperCompletedRoundsView.as_view(),
+        name='debatekeeper-completed-rounds'),
 
     # Top Level Pages
     path('style/',

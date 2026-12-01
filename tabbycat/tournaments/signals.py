@@ -1,12 +1,33 @@
 import logging
 
 from django.core.cache import cache
-from django.db.models.signals import post_delete, post_save
+from django.db import transaction
+from django.db.models.signals import post_delete, post_save, pre_save
 from django.dispatch import receiver
 
 from tournaments.models import Round, Tournament
+from tournaments.debatekeeper_sync import request_dashboard_sync
 
 logger = logging.getLogger(__name__)
+
+
+@receiver(pre_save, sender=Round)
+def track_debatekeeper_completion(sender, instance, raw=False, using=None, update_fields=None, **kwargs):
+    instance._debatekeeper_completion = False
+    if raw or not instance.completed or (update_fields is not None and 'completed' not in update_fields):
+        return
+    if not instance.tournament.slug.startswith(('apd-', 'bpd-')):
+        return
+    instance._debatekeeper_completion = not sender.objects.using(using).filter(pk=instance.pk, completed=True).exists()
+
+
+@receiver(post_save, sender=Round)
+def sync_debatekeeper_after_completion(sender, instance, using=None, **kwargs):
+    if not getattr(instance, '_debatekeeper_completion', False):
+        return
+    instance._debatekeeper_completion = False
+    round_id = instance.pk
+    transaction.on_commit(lambda: request_dashboard_sync(round_id), using=using)
 
 
 @receiver(post_save, sender=Tournament)

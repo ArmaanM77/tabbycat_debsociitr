@@ -1,7 +1,50 @@
-from django.test import TestCase
+from unittest.mock import patch
+from types import SimpleNamespace
+
+from django.db.models import Q
+from django.test import RequestFactory, SimpleTestCase, TestCase
 from django.urls import reverse
 
-from tournaments.models import Tournament
+from tournaments.models import Round, Tournament
+from tournaments.signals import sync_debatekeeper_after_completion, track_debatekeeper_completion
+from tournaments.views import DebateKeeperCompletedRoundsView
+
+
+class DebateKeeperCompletedRoundTests(SimpleTestCase):
+    def test_new_completion_queues_after_commit_and_resaves_do_not_queue(self):
+        round_ = SimpleNamespace(pk=9, completed=True, tournament=SimpleNamespace(slug='apd-december-26'))
+        with (
+            patch('tournaments.signals.Round.objects') as rounds,
+            patch('tournaments.signals.transaction.on_commit') as on_commit,
+            patch('tournaments.signals.request_dashboard_sync') as sync,
+        ):
+            already_saved = rounds.using.return_value.filter.return_value.exists
+            already_saved.return_value = False
+            track_debatekeeper_completion(Round, round_, using='default')
+            sync_debatekeeper_after_completion(Round, round_, using='default')
+            sync.assert_not_called()
+            callback = on_commit.call_args.args[0]
+            callback()
+            sync.assert_called_once_with(9)
+            already_saved.return_value = True
+            track_debatekeeper_completion(Round, round_, using='default')
+            sync_debatekeeper_after_completion(Round, round_, using='default')
+            on_commit.assert_called_once()
+
+    def test_feed_only_includes_completion_markers_for_nonsilent_debsoc_rounds(self):
+        with patch('tournaments.views.Round.objects') as rounds:
+            ids = rounds.filter.return_value.order_by.return_value.values_list
+            ids.return_value = [3, 17]
+            request = RequestFactory().get(reverse('debatekeeper-completed-rounds'))
+            response = DebateKeeperCompletedRoundsView.as_view()(request)
+
+        rounds.filter.assert_called_once_with(
+            Q(tournament__slug__startswith='apd-') | Q(tournament__slug__startswith='bpd-'),
+            completed=True, silent=False,
+        )
+        ids.assert_called_once_with('pk', flat=True)
+        self.assertJSONEqual(response.content, {'completed_round_ids': [3, 17]})
+        self.assertEqual(response['Access-Control-Allow-Origin'], '*')
 
 
 class LatestDebSocTournamentRedirectTests(TestCase):
