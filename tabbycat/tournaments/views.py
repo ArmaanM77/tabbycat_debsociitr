@@ -81,12 +81,17 @@ class DebateKeeperCompletedRoundsView(View):
     """Expose completion markers only, never motions, ballots or silent rounds."""
 
     def get(self, request):
-        ids = Round.objects.filter(
+        rounds = list(Round.objects.filter(
             Q(tournament__slug__startswith='apd-') | Q(tournament__slug__startswith='bpd-'),
             completed=True,
             silent=False,
-        ).order_by('pk').values_list('pk', flat=True)
-        response = JsonResponse({'completed_round_ids': list(ids)})
+        ).order_by('pk').values_list('pk', 'tournament__slug', 'seq'))
+        response = JsonResponse({
+            'completed_round_ids': [pk for pk, _, _ in rounds],
+            'completed_rounds': [
+                {'tournament_slug': slug, 'seq': seq} for _, slug, seq in rounds
+            ],
+        })
         response['Access-Control-Allow-Origin'] = '*'
         response['Cache-Control'] = 'public, max-age=30'
         return response
