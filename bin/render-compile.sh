@@ -15,8 +15,7 @@ python manage.py migrate --noinput
 echo "-----> Running dynamic preferences checks"
 python manage.py checkpreferences
 
-echo "-----> Creating DebSoc tournaments and rotating member credentials"
-python manage.py bootstrap_debsoc
+echo "-----> Code-only release: leaving tournaments and member credentials unchanged"
 
 echo "-----> Running static asset compilation"
 npm install -g @vue/cli-service-global
