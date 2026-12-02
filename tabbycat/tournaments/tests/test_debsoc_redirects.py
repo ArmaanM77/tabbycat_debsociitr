@@ -33,8 +33,8 @@ class DebateKeeperCompletedRoundTests(SimpleTestCase):
 
     def test_feed_only_includes_completion_markers_for_nonsilent_debsoc_rounds(self):
         with patch('tournaments.views.Round.objects') as rounds:
-            ids = rounds.filter.return_value.order_by.return_value.values_list
-            ids.return_value = [3, 17]
+            rows = rounds.filter.return_value.order_by.return_value.values_list
+            rows.return_value = [(3, 'apd-december-26', 3), (17, 'bpd-december-26', 1)]
             request = RequestFactory().get(reverse('debatekeeper-completed-rounds'))
             response = DebateKeeperCompletedRoundsView.as_view()(request)
 
@@ -42,8 +42,14 @@ class DebateKeeperCompletedRoundTests(SimpleTestCase):
             Q(tournament__slug__startswith='apd-') | Q(tournament__slug__startswith='bpd-'),
             completed=True, silent=False,
         )
-        ids.assert_called_once_with('pk', flat=True)
-        self.assertJSONEqual(response.content, {'completed_round_ids': [3, 17]})
+        rows.assert_called_once_with('pk', 'tournament__slug', 'seq')
+        self.assertJSONEqual(response.content, {
+            'completed_round_ids': [3, 17],
+            'completed_rounds': [
+                {'tournament_slug': 'apd-december-26', 'seq': 3},
+                {'tournament_slug': 'bpd-december-26', 'seq': 1},
+            ],
+        })
         self.assertEqual(response['Access-Control-Allow-Origin'], '*')
 
 
