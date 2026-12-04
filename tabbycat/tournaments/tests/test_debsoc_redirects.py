@@ -1,16 +1,42 @@
 from unittest.mock import patch
 from types import SimpleNamespace
+from urllib.error import HTTPError
 
 from django.db.models import Q
 from django.test import RequestFactory, SimpleTestCase, TestCase
 from django.urls import reverse
 
 from tournaments.models import Round, Tournament
+from tournaments.debatekeeper_sync import SYNC_URL, SYNC_USER_AGENT, request_dashboard_sync
 from tournaments.signals import sync_debatekeeper_after_completion, track_debatekeeper_completion
 from tournaments.views import DebateKeeperCompletedRoundsView
 
 
 class DebateKeeperCompletedRoundTests(SimpleTestCase):
+    def test_webhook_identifies_tabs_and_keeps_bearer_auth(self):
+        with (
+            patch.dict('os.environ', {'DEBATEKEEPER_ROUND_SYNC_SECRET': 'test-secret'}),
+            patch('tournaments.debatekeeper_sync.urlopen') as open_url,
+        ):
+            open_url.return_value.__enter__.return_value.status = 202
+            request_dashboard_sync(31)
+        request = open_url.call_args.args[0]
+        self.assertEqual(request.full_url, SYNC_URL)
+        self.assertEqual(request.get_method(), 'POST')
+        self.assertEqual(request.get_header('User-agent'), SYNC_USER_AGENT)
+        self.assertEqual(request.get_header('Authorization'), 'Bearer test-secret')
+
+    def test_webhook_logs_http_status_without_exposing_credentials(self):
+        with (
+            patch.dict('os.environ', {'DEBATEKEEPER_ROUND_SYNC_SECRET': 'test-secret'}),
+            patch('tournaments.debatekeeper_sync.urlopen',
+                  side_effect=HTTPError(SYNC_URL, 403, 'Blocked', {}, None)),
+            self.assertLogs('tournaments.debatekeeper_sync', level='WARNING') as logs,
+        ):
+            request_dashboard_sync(31)
+        self.assertIn('round 31 (HTTP 403)', logs.output[0])
+        self.assertNotIn('test-secret', logs.output[0])
+
     def test_new_completion_queues_after_commit_and_resaves_do_not_queue(self):
         round_ = SimpleNamespace(pk=9, completed=True, tournament=SimpleNamespace(slug='apd-december-26'))
         with (
